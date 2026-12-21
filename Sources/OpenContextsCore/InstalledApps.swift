@@ -2,15 +2,50 @@ import Foundation
 
 public struct InstalledApp: Equatable {
     public let name: String
+    public let aliases: [String]
     public let bundleID: String
 
-    public init(name: String, bundleID: String) {
+    public init(name: String, aliases: [String], bundleID: String) {
         self.name = name
+        self.aliases = aliases
         self.bundleID = bundleID
     }
 }
 
 public enum InstalledApps {
+    private static func localizedNames(for bundle: Bundle, fallback: String) -> [String] {
+        var names: [String] = []
+        func append(_ value: String?) {
+            guard let value, !value.isEmpty, !names.contains(value) else { return }
+            names.append(value)
+        }
+
+        let localized = bundle.localizedInfoDictionary ?? [:]
+        append(localized["CFBundleDisplayName"] as? String)
+        append(localized["CFBundleName"] as? String)
+
+        let info = bundle.infoDictionary ?? [:]
+        append(info["CFBundleDisplayName"] as? String)
+        append(info["CFBundleName"] as? String)
+
+        if let resources = bundle.resourceURL,
+           let lprojURLs = try? FileManager.default.contentsOfDirectory(
+               at: resources,
+               includingPropertiesForKeys: nil,
+               options: [.skipsHiddenFiles]
+           ) {
+            for lproj in lprojURLs where lproj.pathExtension == "lproj" {
+                let stringsURL = lproj.appendingPathComponent("InfoPlist.strings")
+                guard let strings = NSDictionary(contentsOf: stringsURL) as? [String: Any] else { continue }
+                append(strings["CFBundleDisplayName"] as? String)
+                append(strings["CFBundleName"] as? String)
+            }
+        }
+
+        append(fallback)
+        return names
+    }
+
     public static func load() -> [InstalledApp] {
         let fileManager = FileManager.default
         let roots: [URL] = [
@@ -37,14 +72,12 @@ public enum InstalledApps {
                       !bundleID.isEmpty,
                       !seenBundleIDs.contains(bundleID) else { continue }
 
-                let info = bundle.localizedInfoDictionary ?? bundle.infoDictionary ?? [:]
-                let name = (info["CFBundleDisplayName"] as? String)
-                    ?? (info["CFBundleName"] as? String)
-                    ?? url.deletingPathExtension().lastPathComponent
-                guard !name.isEmpty else { continue }
+                let fallbackName = url.deletingPathExtension().lastPathComponent
+                let names = localizedNames(for: bundle, fallback: fallbackName)
+                guard let name = names.first, !name.isEmpty else { continue }
 
                 seenBundleIDs.insert(bundleID)
-                apps.append(InstalledApp(name: name, bundleID: bundleID))
+                apps.append(InstalledApp(name: name, aliases: names, bundleID: bundleID))
             }
         }
 

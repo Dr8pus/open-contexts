@@ -217,16 +217,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func launchCandidates(for query: String) -> [WindowSearch.Match] {
         let launchTitle = L10n.text("Launch", language: settings.language)
         return installedApps.compactMap { app in
-            guard let match = WindowSearch.matchNameLoose(app.name, query: query) else { return nil }
+            let best = app.aliases.compactMap { alias -> (name: String, match: (score: Int, ranges: [NSRange]))? in
+                guard let match = WindowSearch.matchNameLoose(alias, query: query) else { return nil }
+                return (alias, match)
+            }.max { $0.match.score < $1.match.score }
+            guard let best else { return nil }
             let window = WindowInfo(id: "\(SwitcherSession.launchIDPrefix)\(app.bundleID)",
                                     appID: app.bundleID,
-                                    appName: app.name,
+                                    appName: best.name,
                                     title: launchTitle,
                                     processID: 0)
             return WindowSearch.Match(window: window,
-                                      appRanges: match.ranges,
+                                      appRanges: best.match.ranges,
                                       titleRanges: [],
-                                      score: match.score)
+                                      score: best.match.score)
         }
         .sorted { $0.rank > $1.rank }
     }
