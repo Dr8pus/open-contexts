@@ -217,7 +217,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func launchCandidates(for query: String) -> [WindowSearch.Match] {
         let launchTitle = L10n.text("Launch", language: settings.language)
         return installedApps.compactMap { app in
-            guard let match = WindowSearch.matchName(app.name, query: query) else { return nil }
+            guard let match = WindowSearch.matchNameLoose(app.name, query: query) else { return nil }
             let window = WindowInfo(id: "\(SwitcherSession.launchIDPrefix)\(app.bundleID)",
                                     appID: app.bundleID,
                                     appName: app.name,

@@ -17,6 +17,11 @@ public enum WindowSearch {
         }
     }
 
+    private struct LooseUnit {
+        let text: String
+        let range: NSRange
+    }
+
     /// Matches a query against an app name using the same ranking and pinyin rules as window search.
     public static func matchName(_ name: String, query: String) -> (score: Int, ranges: [NSRange])? {
         var ranges: [NSRange] = []
@@ -27,6 +32,89 @@ public enum WindowSearch {
             score += match.score
         }
         return (score, ranges)
+    }
+
+    /// Permissive matcher for launch candidates: accepts full pinyin, syllable initials,
+    /// partial syllables and mixed abbreviations (微信: weixin / wx / wxin / we).
+    public static func matchNameLoose(_ name: String, query: String) -> (score: Int, ranges: [NSRange])? {
+        let units = looseUnits(for: name)
+        var ranges: [NSRange] = []
+        var score = 0
+        for token in query.split(whereSeparator: \.isWhitespace) {
+            let token = String(token)
+            let match = matchText(name, token: token) ?? looseMatch(units: units, token: token)
+            guard let match else { return nil }
+            ranges += match.ranges
+            score += match.score
+        }
+        return (score, ranges)
+    }
+
+    private static func looseUnits(for text: String) -> [LooseUnit] {
+        var units: [LooseUnit] = []
+        var wordStart: String.Index?
+        var word = ""
+
+        func flushWord() {
+            guard let start = wordStart, !word.isEmpty else { return }
+            let end = text.index(start, offsetBy: word.count)
+            units.append(LooseUnit(text: word.lowercased(), range: NSRange(start..<end, in: text)))
+            wordStart = nil
+            word = ""
+        }
+
+        for index in text.indices {
+            let character = text[index]
+            if let scalar = character.unicodeScalars.first, isHan(scalar) {
+                flushWord()
+                let end = text.index(after: index)
+                units.append(LooseUnit(text: pinyin(for: character), range: NSRange(index..<end, in: text)))
+            } else if character.isLetter || character.isNumber {
+                if wordStart == nil { wordStart = index }
+                word.append(character)
+            } else {
+                flushWord()
+            }
+        }
+        flushWord()
+        return units
+    }
+
+    private static func looseMatch(units: [LooseUnit], token: String) -> (score: Int, ranges: [NSRange])? {
+        let token = token.lowercased()
+        guard !token.isEmpty, !units.isEmpty else { return nil }
+        var best: (score: Int, ranges: [NSRange])?
+        for start in units.indices {
+            var remaining = Substring(token)
+            var ranges: [NSRange] = []
+            var skipped = 0
+            var consumed = 0
+            var index = start
+            while index < units.count, !remaining.isEmpty {
+                let unit = units[index]
+                var matchedLength = 0
+                for length in stride(from: min(unit.text.count, remaining.count), through: 1, by: -1) {
+                    if remaining.hasPrefix(unit.text.prefix(length)) {
+                        matchedLength = length
+                        break
+                    }
+                }
+                if matchedLength > 0 {
+                    ranges.append(unit.range)
+                    remaining = remaining.dropFirst(matchedLength)
+                    consumed += matchedLength
+                } else {
+                    skipped += 1
+                }
+                index += 1
+            }
+            guard remaining.isEmpty else { continue }
+            let score = 700 - skipped * 30 - start * 5 + consumed
+            if best == nil || score > best!.score {
+                best = (score, ranges)
+            }
+        }
+        return best
     }
 
     public static func filter(_ windows: [WindowInfo], query: String) -> [Match] {

@@ -118,4 +118,13 @@ final class WindowSearchTests: XCTestCase {
         XCTAssertNil(WindowSearch.matchName("Ghostty", query: "gt"))
     }
 
+    func testLooseMatchNameForLaunchCandidates() {
+        for query in ["weixin", "wx", "wxin", "weix", "we"] {
+            XCTAssertNotNil(WindowSearch.matchNameLoose("微信", query: query), "query: \(query)")
+        }
+        XCTAssertNotNil(WindowSearch.matchNameLoose("Visual Studio Code", query: "vsc"))
+        XCTAssertNotNil(WindowSearch.matchNameLoose("Google Chrome", query: "gc"))
+        XCTAssertNil(WindowSearch.matchNameLoose("微信", query: "xyz"))
+    }
+
 }
